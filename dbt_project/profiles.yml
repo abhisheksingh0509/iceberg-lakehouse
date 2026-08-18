@@ -1,0 +1,35 @@
+iceberg_lakehouse:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Persistent file for dbt's view catalog — but unlike Phase 1, upstream views
+      # are no longer the source of truth. DuckDB reads Iceberg tables from Lakekeeper
+      # fresh each run, so selective `dbt build --select <model>` works cold.
+      path: ../data/lakehouse.duckdb
+      threads: 4   # no Delta plugin, no thread-1 constraint
+
+      extensions:
+        - iceberg
+        - httpfs
+
+      settings:
+        # MinIO credentials — must match .env / docker-compose.yml
+        s3_endpoint: "localhost:9400"
+        s3_access_key_id: minioadmin
+        s3_secret_access_key: minioadmin
+        s3_url_style: path
+        s3_use_ssl: "false"
+        s3_region: us-east-1
+
+      # Attach the Lakekeeper REST catalog so sources can reference
+      # lake.<namespace>.<table> — e.g. lake.f1.raw_races.
+      # The empty path ("") is intentional: DuckDB Iceberg ATTACH uses the
+      # ENDPOINT option for the URL, not the path argument.
+      attach:
+        - path: ""
+          alias: lake
+          options:
+            TYPE: ICEBERG
+            ENDPOINT: "'http://localhost:8480'"
+            WAREHOUSE: "'iceberg-lakehouse'"

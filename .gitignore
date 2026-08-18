@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+*.egg-info/
+dist/
+
+# Data — bind-mounted lakehouse, never committed
+data/
+
+# dbt
+dbt_project/target/
+dbt_project/dbt_packages/
+dbt_project/logs/
+
+# Dagster
+.dagster_home/
+dagster_home/
+
+# dlt
+.dlt/
+
+# Environment — use .env.example as template
+.env
+
+# IDE
+.idea/
+.vscode/
+*.DS_Store

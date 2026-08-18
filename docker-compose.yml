@@ -1,0 +1,130 @@
+# Iceberg lakehouse infrastructure: object storage + REST catalog + metastore.
+#
+# Three long-running services: minio, db (postgres), lakekeeper.
+# Three bootstrappers that exit 0 on success: minio-init, migrate, bootstrap.
+# `docker compose ps` showing bootstrappers as "Exited (0)" is correct.
+#
+# All compute (DuckDB, dlt, dbt, Dagster) runs as local processes talking to
+# these over localhost — that is the whole architecture. Nothing here knows
+# what a table is; the catalog does, and engines ask it.
+#
+# HOST PORTS: shifted from defaults to avoid collisions with other stacks.
+# Change only the LEFT side if you hit "port already allocated".
+
+x-lakekeeper-env: &lakekeeper-env
+  LAKEKEEPER__PG_ENCRYPTION_KEY: local-dev-key-not-for-production
+  LAKEKEEPER__PG_DATABASE_URL_READ: postgresql://postgres:postgres@db:5432/postgres
+  LAKEKEEPER__PG_DATABASE_URL_WRITE: postgresql://postgres:postgres@db:5432/postgres
+  RUST_LOG: info
+
+services:
+  # ── Object storage ──────────────────────────────────────────────────────────
+  # Holds bytes. Swapping to real S3 later = change endpoint in
+  # infra/create-warehouse.json, nothing else.
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: ilh-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9400:9000"   # S3 API — DuckDB, dlt, PyIceberg connect here
+      - "9401:9001"   # MinIO console — browse Iceberg files while learning
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    container_name: ilh-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-minioadmin} ${MINIO_ROOT_PASSWORD:-minioadmin} &&
+      mc mb --ignore-existing local/lakehouse &&
+      echo 'bucket s3://lakehouse ready'
+      "
+
+  # ── Catalog metastore ───────────────────────────────────────────────────────
+  # Lakekeeper's state lives here: table locations, snapshot pointers, schema.
+  # Your Iceberg data files never touch Postgres — only the metadata pointers do.
+  db:
+    image: postgres:17-alpine
+    container_name: ilh-postgres
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "5540:5432"   # expose so you can psql in and see what a catalog actually stores
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 10s
+      retries: 15
+      start_period: 5s
+
+  # ── REST catalog ────────────────────────────────────────────────────────────
+  # Schema migration — runs once, exits 0, must complete before lakekeeper starts.
+  migrate:
+    image: ${LAKEKEEPER_IMAGE:-quay.io/lakekeeper/catalog:latest-main}
+    container_name: ilh-migrate
+    environment:
+      <<: *lakekeeper-env
+    command: migrate
+    depends_on:
+      db:
+        condition: service_healthy
+
+  lakekeeper:
+    image: ${LAKEKEEPER_IMAGE:-quay.io/lakekeeper/catalog:latest-main}
+    container_name: ilh-lakekeeper
+    environment:
+      <<: *lakekeeper-env
+    command: serve
+    ports:
+      - "8480:8181"   # Iceberg REST Catalog API — DuckDB + PyIceberg connect here
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8181/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  # Creates the warehouse in Lakekeeper pointing to MinIO (exits 0 on success).
+  # Re-running is safe — the POST is idempotent when warehouse-name already exists.
+  bootstrap:
+    image: curlimages/curl:latest
+    container_name: ilh-bootstrap
+    volumes:
+      - ./infra:/infra
+    depends_on:
+      lakekeeper:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    entrypoint: >
+      sh -c "
+      curl -sf -X POST http://lakekeeper:8181/management/v1/warehouse \
+        -H 'Content-Type: application/json' \
+        -d @/infra/create-warehouse.json &&
+      echo 'warehouse iceberg-lakehouse created'
+      "
+
+volumes:
+  minio-data:
+  pg-data:

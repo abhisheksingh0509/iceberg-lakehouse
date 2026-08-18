@@ -1,0 +1,48 @@
+[project]
+name = "iceberg-lakehouse"
+version = "0.1.0"
+description = "Single-node Iceberg lakehouse: dlt → Lakekeeper/MinIO → DuckDB → dbt-duckdb → Dagster → Evidence"
+requires-python = ">=3.12,<3.13"
+
+dependencies = [
+    # ── Query engines ─────────────────────────────────────────────────────────
+    # DuckDB 1.5.3+: Iceberg V2 write, MERGE INTO, ALTER TABLE.
+    "duckdb>=1.5.3",
+    # Polars for Python-native transforms and cross-engine reads.
+    "polars>=1.39",
+
+    # ── Iceberg ───────────────────────────────────────────────────────────────
+    # PyIceberg: catalog operations, snapshot expiry, compaction — anything
+    # the DuckDB extension doesn't expose.
+    "pyiceberg[pyarrow,s3fs]>=0.11",
+
+    # ── Ingest ────────────────────────────────────────────────────────────────
+    # dlt[iceberg] pulls in pyiceberg as a dep. The filesystem destination with
+    # table_format="iceberg" is how dlt writes Iceberg tables.
+    "dlt[iceberg]>=1.0",
+
+    # ── Transform ─────────────────────────────────────────────────────────────
+    "dbt-duckdb>=1.9",
+
+    # ── Orchestration ─────────────────────────────────────────────────────────
+    "dagster",
+    "dagster-dbt",
+    "dagster-dlt",
+    "dagster-webserver",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.5",
+    "pytest>=8.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]

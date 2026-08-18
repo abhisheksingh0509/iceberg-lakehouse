@@ -1,0 +1,17 @@
+{
+  "warehouse-name": "iceberg-lakehouse",
+  "storage-profile": {
+    "type": "s3",
+    "bucket": "lakehouse",
+    "region": "us-east-1",
+    "endpoint": "http://minio:9000",
+    "path-style-access": true,
+    "sts-enabled": false
+  },
+  "storage-credential": {
+    "type": "s3",
+    "credential-type": "access-key",
+    "aws-access-key-id": "minioadmin",
+    "aws-secret-access-key": "minioadmin"
+  }
+}

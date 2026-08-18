@@ -1,0 +1,14 @@
+version: 2
+
+sources:
+  - name: f1
+    # "lake" is the alias for the Lakekeeper catalog attached in profiles.yml.
+    # "f1" is the Iceberg namespace dlt writes into.
+    # No file paths here — the catalog owns where data lives.
+    database: lake
+    schema: f1
+    tables:
+      - name: raw_races
+      - name: raw_drivers
+      - name: raw_results
+      - name: raw_sprint_results
